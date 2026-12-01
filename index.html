@@ -559,12 +559,6 @@ body.light .course-toolbar .search-input{background:#fff;color:#20364a;border-co
   0%,100%{opacity:.88;filter:brightness(.95)}
   50%{opacity:1;filter:brightness(1.3)}
 }
-
-  50%{opacity:1;stroke-width:3.5}
-}
-
-  50%{opacity:1;stroke-width:3.6}
-}
 @media(prefers-reduced-motion:reduce){
   .decision-win,.decision-lose{animation:none!important}
 }
@@ -659,7 +653,7 @@ const UI_PROMPTS = [{"id":1,"category":"Particle & Canvas","categoryKey":"partic
 // KONFIGURASI APLIKASI — isi dari Firebase Console sebelum publikasi
 const IS_PREVIEW=false; // ubah menjadi false setelah Firebase siap
 const firebaseConfig={
- apiKey: "AIzaSyBEOqdpTFnIVk46OXmT3_zsscRuSjk7tZU",
+  apiKey: "AIzaSyBEOqdpTFnIVk46OXmT3_zsscRuSjk7tZU",
   authDomain: "absensikamera-7977a.firebaseapp.com",
   projectId: "absensikamera-7977a",
   storageBucket: "absensikamera-7977a.firebasestorage.app",
@@ -747,19 +741,27 @@ async function load(){
  categories=cat.docs.map(x=>({id:x.id,...x.data()}));
  tools=t.docs.map(x=>({id:x.id,...x.data()}));
  if(s.exists())settings={...settings,...s.data()};
- $("brandtitle").textContent=settings.brandName;
- $("sidename").textContent=(settings.brandName||"SAMADIGI").split(" ")[0];
+ if($("brandtitle"))$("brandtitle").textContent=settings.brandName||"SAMADIGI Learning Hub";
+ if($("sidename"))$("sidename").textContent=(settings.brandName||"SAMADIGI").split(" ")[0];
  const logo=settings.logoUrl?`<img src="${esc(settings.logoUrl)}" style="width:100%;height:100%;object-fit:contain">`:"S";
- $("sidemark").innerHTML=logo;
- document.querySelectorAll(".brand-logo,.portal-logo").forEach(el=>{el.src=settings.logoUrl||el.src});
+ if($("sidemark"))$("sidemark").innerHTML=logo;
+ document.querySelectorAll(".brand-logo,.portal-logo").forEach(el=>{if(settings.logoUrl)el.src=settings.logoUrl});
 }
+let lastAuthError="";
 async function resolveAuthenticatedUser(firebaseUser){
  if(!firebaseUser){
   user=null;userProfile=null;role="member";
-  $("login").classList.remove("hidden");
-  $("login").classList.remove("login-mode");
-  $("loginbox").classList.remove("open");
   $("app").classList.add("hidden");
+  $("login").classList.remove("hidden");
+  if(lastAuthError){
+   $("login").classList.add("login-mode");
+   $("loginbox").classList.add("open");
+   $("error").textContent=lastAuthError;
+   lastAuthError="";
+  }else{
+   $("login").classList.remove("login-mode");
+   $("loginbox").classList.remove("open");
+  }
   return;
  }
  try{
@@ -769,21 +771,23 @@ async function resolveAuthenticatedUser(firebaseUser){
   }else{
    const memberSnap=await getDoc(doc(db,"members",firebaseUser.uid));
    if(!memberSnap.exists()||memberSnap.data().role!=="member"||memberSnap.data().active!==true||memberSnap.data().deleted===true){
+    lastAuthError="Akun belum diaktifkan atau belum terdaftar di koleksi admins/members (UID: "+firebaseUser.uid+").";
     await signOut(auth);
-    $("error").textContent="Akun belum diaktifkan atau sudah dinonaktifkan oleh administrator.";
     return;
    }
    role="member";userProfile=memberSnap.data();
   }
-  user={...firebaseUser,displayName:userProfile.displayName||firebaseUser.displayName||"Pengguna",username:userProfile.username||""};$("error").textContent="";
+  lastAuthError="";
+  user={...firebaseUser,displayName:userProfile.displayName||firebaseUser.displayName||"Pengguna",username:userProfile.username||""};
+  $("error").textContent="";
+  await go(role==="admin"?"dashboard":"courses");
   $("login").classList.add("hidden");
   $("login").classList.remove("login-mode");
   $("loginbox").classList.remove("open");
   $("app").classList.remove("hidden");
   $("who").textContent=user.displayName;
-  await go(role==="admin"?"dashboard":"courses");
  }catch(e){
-  $("error").textContent=explainFirebaseError(e);
+  lastAuthError=explainFirebaseError(e);
   await signOut(auth).catch(()=>{});
  }
 }
@@ -1114,7 +1118,7 @@ function categoryForm(c={}){
 }
 window.editCategory=id=>categoryForm(categories.find(c=>c.id===id)||{});
 window.deleteCategory=async id=>{if(!confirm("Hapus kategori? Materi terkait sebaiknya dipindahkan dahulu."))return;if(lessons.some(l=>l.courseId===id))return toast("Kategori masih digunakan oleh materi.");if(!IS_PREVIEW)await deleteDoc(doc(db,"categories",id));categories=categories.filter(c=>c.id!==id);go("categories")};
-function brandingPage(){$("view").innerHTML=`<div class="panel" style="max-width:600px"><h3>Pengaturan Branding</h3><div class="field"><label>Nama website</label><input id="bn" value="${esc(settings.brandName)}"></div><div class="field"><label>Upload logo</label><input id="bf" type="file" accept="image/*"></div><div class="field"><label>Atau URL logo</label><input id="bu" value="${esc(settings.logoUrl||"")}"></div><button id="bs" class="btn">Simpan Branding</button></div>`;$("bs").onclick=async()=>{try{let logoUrl=$("bu").value.trim(),f=$("bf").files[0];if(f){if(f.size>2e6)throw Error("Logo maksimal 2MB");if(IS_PREVIEW)logoUrl=URL.createObjectURL(f);else{let r=ref(storage,"branding/logo-"+Date.now());await uploadBytes(r,f);logoUrl=await getDownloadURL(r)}}settings={brandName:$("bn").value,logoUrl};if(!IS_PREVIEW)await setDoc(doc(db,"settings","general"),{...settings,updatedAt:serverTimestamp()},{merge:true});$("brandtitle").textContent=settings.brandName;$("sidename").textContent=settings.brandName.split(" ")[0];document.querySelectorAll(".brand-logo,.portal-logo").forEach(el=>{if(logoUrl)el.src=logoUrl});$("sidemark").innerHTML=logoUrl?`<img src="${esc(logoUrl)}" style="width:100%;height:100%;object-fit:contain">`:"S";toast("Branding tersimpan");go("branding")}catch(e){toast(e.message)}}}
+function brandingPage(){$("view").innerHTML=`<div class="panel" style="max-width:600px"><h3>Pengaturan Branding</h3><div class="field"><label>Nama website</label><input id="bn" value="${esc(settings.brandName)}"></div><div class="field"><label>Upload logo</label><input id="bf" type="file" accept="image/*"></div><div class="field"><label>Atau URL logo</label><input id="bu" value="${esc(settings.logoUrl||"")}"></div><button id="bs" class="btn">Simpan Branding</button></div>`;$("bs").onclick=async()=>{try{let logoUrl=$("bu").value.trim(),f=$("bf").files[0];if(f){if(f.size>2e6)throw Error("Logo maksimal 2MB");if(IS_PREVIEW)logoUrl=URL.createObjectURL(f);else{let r=ref(storage,"branding/logo-"+Date.now());await uploadBytes(r,f);logoUrl=await getDownloadURL(r)}}settings={brandName:$("bn").value,logoUrl};if(!IS_PREVIEW)await setDoc(doc(db,"settings","general"),{...settings,updatedAt:serverTimestamp()},{merge:true});if($("brandtitle"))$("brandtitle").textContent=settings.brandName;if($("sidename"))$("sidename").textContent=(settings.brandName||"SAMADIGI").split(" ")[0];document.querySelectorAll(".brand-logo,.portal-logo").forEach(el=>{if(logoUrl)el.src=logoUrl});if($("sidemark"))$("sidemark").innerHTML=logoUrl?`<img src="${esc(logoUrl)}" style="width:100%;height:100%;object-fit:contain">`:"S";toast("Branding tersimpan");go("branding")}catch(e){toast(e.message)}}}
 let currentTheme="dark";function applyTheme(mode){currentTheme=mode;document.body.classList.toggle("light",mode==="light");const b=$("themeToggle");if(b)b.textContent=mode==="light"?"Mode gelap":"Mode terang"}applyTheme("dark")
 document.addEventListener("click",e=>{if(e.target&&e.target.id==="themeToggle")applyTheme(document.body.classList.contains("light")?"dark":"light")});
 
